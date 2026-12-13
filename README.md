@@ -2,6 +2,12 @@
 
 Firebird RDBMS https://firebirdsql.org SQL driver for Go
 
+This is a fork of [nakagami/firebirdsql](https://github.com/nakagami/firebirdsql), kept for the Ember project. It adds features Ember needs, such as [execution plans](#execution-plans), on top of upstream. Use it with a `replace` directive; the module path is unchanged:
+
+```
+replace github.com/nakagami/firebirdsql => github.com/demen1n/firebirdsql <version>
+```
+
 ## Requirements
 
 * Firebird 2.5 or higher
@@ -239,6 +245,35 @@ FIREBIRDSQL_BENCH=1 go test -run TestCompareBatchVsExecInsert100k -timeout 15m
 ```
 
 Large batches may need `BatchOptions.BufferBytes` above the server default so all flushed rows fit until `Exec`.
+
+## Execution plans
+
+`Plan` prepares a statement and returns its plan without executing it. Reach it
+through `sql.Conn.Raw`, the same way as `WireCipher`:
+
+```go
+var plan string
+err := conn.Raw(func(dc any) error {
+    p, ok := dc.(interface {
+        Plan(ctx context.Context, query string, detailed bool) (string, error)
+    })
+    if !ok {
+        return errors.New("plans are not available")
+    }
+    var err error
+    plan, err = p.Plan(ctx, "SELECT * FROM rdb$relations WHERE rdb$relation_id = ?", false)
+    return err
+})
+```
+
+- `detailed=false` returns the classic `PLAN (...)` text; `detailed=true` returns
+  the explained (tree) plan, Firebird 3.0+.
+- The statement is prepared in the connection's current transaction, so inside an
+  explicit transaction on the same `sql.Conn` it sees uncommitted DDL.
+- Statements without a plan (DDL, for one) give an empty string.
+- The server returns at most 64 KB of plan. A longer plan comes back cut,
+  together with `ErrPlanTruncated`; Firebird 2.5 sends nothing in that case, so
+  the result is empty.
 
 ## Array columns
 
