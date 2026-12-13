@@ -2,10 +2,10 @@
 
 Firebird RDBMS https://firebirdsql.org SQL driver for Go
 
-This is a fork of [nakagami/firebirdsql](https://github.com/nakagami/firebirdsql), kept for the Ember project. It adds features Ember needs, such as [execution plans](#execution-plans), on top of upstream. Use it with a `replace` directive; the module path is unchanged:
+This is a fork of [nakagami/firebirdsql](https://github.com/nakagami/firebirdsql), kept for the Ember Studio project. It adds features Ember Studio needs, such as [execution plans](#execution-plans), on top of upstream. Use it with a `replace` directive; the module path is unchanged:
 
 ```
-replace github.com/nakagami/firebirdsql => github.com/demen1n/firebirdsql <version>
+replace github.com/nakagami/firebirdsql => github.com/demen1n/firebirdsql v0.9.26-ember.1
 ```
 
 ## Requirements
