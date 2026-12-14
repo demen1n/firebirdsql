@@ -126,11 +126,13 @@ func TestTxParamsLive(t *testing.T) {
 		require.Error(t, err)
 		assert.Less(t, time.Since(start), 500*time.Millisecond)
 
-		timeout := begin(TxParams{LockTimeout: time.Second})
+		// Firebird 2.5 checks lock timeouts once a second, so a wait of T
+		// seconds ends between T-1 and T: ask for 2 and expect at least 1.
+		timeout := begin(TxParams{LockTimeout: 2 * time.Second})
 		start = time.Now()
 		_, err = timeout.ExecContext(ctx, "update txp set v = 9 where id = 1")
 		require.Error(t, err)
-		assert.GreaterOrEqual(t, time.Since(start), 900*time.Millisecond)
+		assert.GreaterOrEqual(t, time.Since(start), time.Second)
 		assert.Less(t, time.Since(start), 5*time.Second)
 	})
 
