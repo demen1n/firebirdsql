@@ -2,10 +2,10 @@
 
 Firebird RDBMS https://firebirdsql.org SQL driver for Go
 
-This is a fork of [nakagami/firebirdsql](https://github.com/nakagami/firebirdsql), kept for the Ember Studio project. It adds features Ember Studio needs, such as [execution plans](#execution-plans), on top of upstream. Use it with a `replace` directive; the module path is unchanged:
+This is a fork of [nakagami/firebirdsql](https://github.com/nakagami/firebirdsql), kept for the Ember Studio project. It adds features Ember Studio needs, such as [execution plans](#execution-plans), [transaction parameters](#transaction-parameters) and [database statistics](#database-statistics), on top of upstream. Use it with a `replace` directive; the module path is unchanged:
 
 ```
-replace github.com/nakagami/firebirdsql => github.com/demen1n/firebirdsql v0.9.26-ember.1
+replace github.com/nakagami/firebirdsql => github.com/demen1n/firebirdsql v0.9.26-ember.2
 ```
 
 ## Requirements
@@ -274,6 +274,63 @@ err := conn.Raw(func(dc any) error {
 - The server returns at most 64 KB of plan. A longer plan comes back cut,
   together with `ErrPlanTruncated`; Firebird 2.5 sends nothing in that case, so
   the result is empty.
+
+## Transaction parameters
+
+`sql.TxOptions` cannot ask for SNAPSHOT TABLE STABILITY, READ CONSISTENCY,
+`NOWAIT` on a writable transaction or a lock timeout. Put them in the `BeginTx`
+context with `WithTxParams`:
+
+```go
+ctx = firebirdsql.WithTxParams(ctx, firebirdsql.TxParams{
+    Isolation:   firebirdsql.TxSnapshot, // or TxReadCommitted (default), TxReadCommittedNoRecVersion,
+                                         // TxReadCommittedReadConsistency (FB 4+), TxSnapshotTableStability
+    ReadOnly:    false,
+    NoWait:      false,
+    LockTimeout: 10 * time.Second, // whole seconds; 0 waits without a limit; ignored with NoWait
+})
+tx, err := db.BeginTx(ctx, nil)
+```
+
+- With `TxParams` in the context, the isolation and read-only flag of
+  `sql.TxOptions` are ignored. Without them `BeginTx` works as before.
+- `TxParams.TPB()` returns the transaction parameter buffer, for logs or tests.
+
+## Database statistics
+
+`DatabaseStats` returns the counters of the attachment in one `op_info_database`
+round trip, as isql `SET STATS` shows them: page reads, writes, fetches and
+marks, and record counters by table (natural and index reads, inserts, updates,
+deletes, keyed by `RDB$RELATION_ID`). The difference of two snapshots is the
+work done in between:
+
+```go
+stats := func() (s firebirdsql.DatabaseStats, err error) {
+    err = conn.Raw(func(dc any) error {
+        x, ok := dc.(interface {
+            DatabaseStats(ctx context.Context) (firebirdsql.DatabaseStats, error)
+        })
+        if !ok {
+            return errors.New("stats are not available")
+        }
+        var err error
+        s, err = x.DatabaseStats(ctx)
+        return err
+    })
+    return s, err
+}
+before, _ := stats()
+// ... run a statement on conn ...
+after, _ := stats()
+d := after.Sub(before)
+fmt.Println(d.Fetches, d.Total().SeqReads, d.Total().IdxReads)
+```
+
+- No transaction is needed; the counters cover the whole attachment, so take
+  both snapshots on the same `sql.Conn`.
+- A per-table count over 2^31 is not supported (the server then sends 8 bytes,
+  which the response layout cannot tell apart).
+- The response holds at most 64 KB; more table counters give `ErrStatsTruncated`.
 
 ## Array columns
 
