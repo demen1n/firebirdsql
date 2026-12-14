@@ -53,14 +53,19 @@ func (stmt *firebirdsqlStmt) QueryContext(ctx context.Context, namedargs []drive
 }
 
 func (fc *firebirdsqlConn) BeginTx(ctx context.Context, opts driver.TxOptions) (driver.Tx, error) {
+	params, withParams := txParamsFrom(ctx) // see txparams.go
 	isolationLevel, err := txIsolationLevel(opts)
-	if err != nil {
+	if err != nil && !withParams {
 		return nil, err
 	}
 	var tx driver.Tx
 	err = fc.wp.withContextDeadline(ctx, func() error {
 		var err error
-		tx, err = fc.begin(isolationLevel)
+		if withParams {
+			tx, err = fc.beginParams(params)
+		} else {
+			tx, err = fc.begin(isolationLevel)
+		}
 		return err
 	})
 	if err != nil {

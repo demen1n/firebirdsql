@@ -31,6 +31,7 @@ import (
 type firebirdsqlTx struct {
 	fc             *firebirdsqlConn
 	isolationLevel int
+	tpb            []byte // set by TxParams (txparams.go); overrides isolationLevel
 	isAutocommit   bool
 	transHandle    int32
 	needBegin      bool
@@ -107,9 +108,12 @@ func tpbForIsolationLevel(isolationLevel int) ([]byte, error) {
 }
 
 func (tx *firebirdsqlTx) begin() (err error) {
-	tpb, err := tpbForIsolationLevel(tx.isolationLevel)
-	if err != nil {
-		return err
+	tpb := tx.tpb
+	if tpb == nil {
+		tpb, err = tpbForIsolationLevel(tx.isolationLevel)
+		if err != nil {
+			return err
+		}
 	}
 	err = tx.fc.wp.opTransaction(tpb)
 	if err != nil {
