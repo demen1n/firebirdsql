@@ -2,10 +2,10 @@
 
 Firebird RDBMS https://firebirdsql.org SQL driver for Go
 
-This is a fork of [nakagami/firebirdsql](https://github.com/nakagami/firebirdsql), kept for the Ember Studio project. It adds features Ember Studio needs, such as [execution plans](#execution-plans), [transaction parameters](#transaction-parameters) and [database statistics](#database-statistics), on top of upstream. Use it with a `replace` directive; the module path is unchanged:
+This is a fork of [nakagami/firebirdsql](https://github.com/nakagami/firebirdsql), kept for the Ember Studio project. It adds features Ember Studio needs, such as [execution plans](#execution-plans), [transaction parameters](#transaction-parameters), [database statistics](#database-statistics) and [dropping a database](#dropping-a-database), on top of upstream. Use it with a `replace` directive; the module path is unchanged:
 
 ```
-replace github.com/nakagami/firebirdsql => github.com/demen1n/firebirdsql v0.9.26-ember.2
+replace github.com/nakagami/firebirdsql => github.com/demen1n/firebirdsql v0.9.26-ember.3
 ```
 
 ## Requirements
@@ -331,6 +331,26 @@ fmt.Println(d.Fetches, d.Total().SeqReads, d.Total().IdxReads)
 - A per-table count over 2^31 is not supported (the server then sends 8 bytes,
   which the response layout cannot tell apart).
 - The response holds at most 64 KB; more table counters give `ErrStatsTruncated`.
+
+## Dropping a database
+
+`DropDatabase` deletes the database a connection is attached to:
+
+```go
+err := conn.Raw(func(dc any) error {
+    d, ok := dc.(interface{ DropDatabase(ctx context.Context) error })
+    if !ok {
+        return errors.New("dropping a database is not available")
+    }
+    return d.DropDatabase(ctx)
+})
+```
+
+- The server refuses while other attachments exist; the connection then stays
+  usable.
+- Open transactions of the connection are rolled back. End the `sql.Tx` all the
+  same: `sql.Conn.Close` waits for it.
+- After a drop the connection serves nothing more and leaves the pool.
 
 ## Array columns
 
