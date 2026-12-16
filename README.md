@@ -5,7 +5,7 @@ Firebird RDBMS https://firebirdsql.org SQL driver for Go
 This is a fork of [nakagami/firebirdsql](https://github.com/nakagami/firebirdsql), kept for the Ember Studio project. It adds features Ember Studio needs, such as [execution plans](#execution-plans), [transaction parameters](#transaction-parameters), [database statistics](#database-statistics) and [dropping a database](#dropping-a-database), on top of upstream. Use it with a `replace` directive; the module path is unchanged:
 
 ```
-replace github.com/nakagami/firebirdsql => github.com/demen1n/firebirdsql v0.9.26-ember.4
+replace github.com/nakagami/firebirdsql => github.com/demen1n/firebirdsql v0.9.26-ember.5
 ```
 
 ## Requirements
@@ -301,7 +301,7 @@ tx, err := db.BeginTx(ctx, nil)
 `DatabaseStats` returns the counters of the attachment in one `op_info_database`
 round trip, as isql `SET STATS` shows them: page reads, writes, fetches and
 marks, and record counters by table (natural and index reads, inserts, updates,
-deletes, keyed by `RDB$RELATION_ID`). The difference of two snapshots is the
+deletes, backouts, purges and expunges, keyed by `RDB$RELATION_ID`). The difference of two snapshots is the
 work done in between:
 
 ```go
@@ -328,6 +328,12 @@ fmt.Println(d.Fetches, d.Total().SeqReads, d.Total().IdxReads)
 
 - No transaction is needed; the counters cover the whole attachment, so take
   both snapshots on the same `sql.Conn`.
+- `Purges` and `Expunges` are the garbage this attachment has collected itself.
+  With the default `GCPolicy` of SuperServer, old versions of updated records
+  are left to the garbage collector thread, so `Purges` stays zero.
+- The autocommit transaction of a connection stays open between statements
+  (`COMMIT RETAINING`) and holds garbage collection back; use explicit
+  transactions to see it.
 - A per-table count over 2^31 is not supported (the server then sends 8 bytes,
   which the response layout cannot tell apart).
 - The response holds at most 64 KB; more table counters give `ErrStatsTruncated`.
