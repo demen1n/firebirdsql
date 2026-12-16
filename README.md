@@ -329,8 +329,9 @@ fmt.Println(d.Fetches, d.Total().SeqReads, d.Total().IdxReads)
 - No transaction is needed; the counters cover the whole attachment, so take
   both snapshots on the same `sql.Conn`.
 - `Purges` and `Expunges` are the garbage this attachment has collected itself.
-  With the default `GCPolicy` of SuperServer, old versions of updated records
-  are left to the garbage collector thread, so `Purges` stays zero.
+  With the default `GCPolicy` of SuperServer the garbage collector thread does
+  that work unseen: old versions of updated records (`Purges`) in every
+  version, deleted records (`Expunges`) before Firebird 4.
 - The autocommit transaction of a connection stays open between statements
   (`COMMIT RETAINING`) and holds garbage collection back; use explicit
   transactions to see it.

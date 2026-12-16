@@ -199,14 +199,20 @@ func TestGCStatsLive(t *testing.T) {
 	})
 	assert.Positive(t, d.Backouts)
 
-	// The next reader removes deleted records. Old versions of updated ones
-	// are left to the garbage collector thread unless GCPolicy is cooperative
-	// (the default of Classic), so Purges may be zero here.
+	// With the default GCPolicy of SuperServer the garbage collector thread
+	// does this work, uncounted here: old versions in every server version,
+	// deleted records before Firebird 4. Classic leaves both to the reader.
 	work(exec("insert into st select first 20 rdb$relation_id, 0 from rdb$relations"))
 	work(exec("update st set v = 1"))
 	d = work(count)
 	t.Logf("purges after an update: %d", d.Purges)
 	assert.Contains(t, []int64{0, 20}, d.Purges)
 	work(exec("delete from st"))
-	assert.Equal(t, int64(20), work(count).Expunges)
+	d = work(count)
+	t.Logf("expunges after a delete: %d", d.Expunges)
+	if get_firebird_major_version(t) >= 4 {
+		assert.Equal(t, int64(20), d.Expunges)
+	} else {
+		assert.Contains(t, []int64{0, 20}, d.Expunges)
+	}
 }
