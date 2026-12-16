@@ -35,6 +35,11 @@ type TableStats struct {
 	Inserts  int64
 	Updates  int64
 	Deletes  int64
+	// Record versions removed while the attachment worked with the table. The
+	// garbage collector thread of the server has counters of its own.
+	Backouts int64 // versions undone by a rollback
+	Purges   int64 // old versions of a record that no transaction needs
+	Expunges int64 // deleted records removed with all their versions
 }
 
 func (t TableStats) add(o TableStats, sign int64) TableStats {
@@ -44,6 +49,9 @@ func (t TableStats) add(o TableStats, sign int64) TableStats {
 		Inserts:  t.Inserts + sign*o.Inserts,
 		Updates:  t.Updates + sign*o.Updates,
 		Deletes:  t.Deletes + sign*o.Deletes,
+		Backouts: t.Backouts + sign*o.Backouts,
+		Purges:   t.Purges + sign*o.Purges,
+		Expunges: t.Expunges + sign*o.Expunges,
 	}
 }
 
@@ -91,6 +99,7 @@ var statsItems = []byte{
 	isc_info_reads, isc_info_writes, isc_info_fetches, isc_info_marks,
 	isc_info_read_seq_count, isc_info_read_idx_count,
 	isc_info_insert_count, isc_info_update_count, isc_info_delete_count,
+	isc_info_backout_count, isc_info_purge_count, isc_info_expunge_count,
 	isc_info_end,
 }
 
@@ -205,6 +214,12 @@ func (s *DatabaseStats) set(item byte, data []byte) error {
 			return &t.Updates
 		case isc_info_delete_count:
 			return &t.Deletes
+		case isc_info_backout_count:
+			return &t.Backouts
+		case isc_info_purge_count:
+			return &t.Purges
+		case isc_info_expunge_count:
+			return &t.Expunges
 		}
 		return nil
 	}

@@ -43,6 +43,9 @@ func TestDecodeStats(t *testing.T) {
 	buf = append(buf, item(isc_info_fetches, 0, 0, 0, 0, 1, 0, 0, 0)...) // 2^32, 8 bytes
 	buf = append(buf, item(isc_info_read_seq_count, 130, 0, 10, 0, 0, 0, 131, 0, 1, 0, 0, 0)...)
 	buf = append(buf, item(isc_info_update_count, 130, 0, 2, 0, 0, 0)...)
+	buf = append(buf, item(isc_info_backout_count, 130, 0, 3, 0, 0, 0)...)
+	buf = append(buf, item(isc_info_purge_count, 130, 0, 4, 0, 0, 0)...)
+	buf = append(buf, item(isc_info_expunge_count, 131, 0, 5, 0, 0, 0)...)
 	buf = append(buf, isc_info_end)
 
 	s, truncated, err := decodeStats(buf)
@@ -52,11 +55,11 @@ func TestDecodeStats(t *testing.T) {
 		Reads:   7,
 		Fetches: 1 << 32,
 		Tables: map[int]TableStats{
-			130: {SeqReads: 10, Updates: 2},
-			131: {SeqReads: 1},
+			130: {SeqReads: 10, Updates: 2, Backouts: 3, Purges: 4},
+			131: {SeqReads: 1, Expunges: 5},
 		},
 	}, s)
-	assert.Equal(t, TableStats{SeqReads: 11, Updates: 2}, s.Total())
+	assert.Equal(t, TableStats{SeqReads: 11, Updates: 2, Backouts: 3, Purges: 4, Expunges: 5}, s.Total())
 
 	_, truncated, err = decodeStats(append(item(isc_info_reads, 1, 0, 0, 0), isc_info_truncated))
 	require.NoError(t, err)
@@ -141,4 +144,69 @@ func TestDatabaseStatsLive(t *testing.T) {
 	d = work("delete from st where v = 0")
 	assert.Equal(t, int64(15), d.Tables[rel].Deletes)
 	assert.Equal(t, int64(20), d.Tables[rel].SeqReads)
+}
+
+// TestGCStatsLive uses explicit transactions only: the autocommit one stays
+// open (COMMIT RETAINING), and the server keeps what it may still see.
+func TestGCStatsLive(t *testing.T) {
+	_, dsn, err := CreateTestDatabase("test_gcstats_")
+	require.NoError(t, err)
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	setup, err := sql.Open("firebirdsql", dsn)
+	require.NoError(t, err)
+	defer setup.Close()
+	_, err = setup.ExecContext(ctx, "create table st (id integer not null primary key, v integer)")
+	require.NoError(t, err)
+	var rel int
+	require.NoError(t, setup.QueryRowContext(ctx,
+		"select rdb$relation_id from rdb$relations where rdb$relation_name = 'ST'").Scan(&rel))
+	require.NoError(t, setup.Close())
+
+	db, err := sql.Open("firebirdsql", dsn)
+	require.NoError(t, err)
+	defer db.Close()
+	conn, err := db.Conn(ctx)
+	require.NoError(t, err)
+	defer conn.Close()
+
+	work := func(step func(tx *sql.Tx) error) TableStats {
+		t.Helper()
+		before := connStats(t, conn)
+		tx, err := conn.BeginTx(ctx, nil)
+		require.NoError(t, err)
+		require.NoError(t, step(tx))
+		require.NoError(t, tx.Commit())
+		return connStats(t, conn).Sub(before).Tables[rel]
+	}
+	exec := func(query string) func(tx *sql.Tx) error {
+		return func(tx *sql.Tx) error {
+			_, err := tx.ExecContext(ctx, query)
+			return err
+		}
+	}
+	count := func(tx *sql.Tx) error {
+		var n int
+		return tx.QueryRowContext(ctx, "select count(*) from st").Scan(&n)
+	}
+
+	// A failed statement takes back the records it has inserted.
+	d := work(func(tx *sql.Tx) error {
+		_, err := tx.ExecContext(ctx, "insert into st select 1, 0 from rdb$database union all select 1, 1 from rdb$database")
+		assert.Error(t, err, "the key is not unique")
+		return nil
+	})
+	assert.Positive(t, d.Backouts)
+
+	// The next reader removes deleted records. Old versions of updated ones
+	// are left to the garbage collector thread unless GCPolicy is cooperative
+	// (the default of Classic), so Purges may be zero here.
+	work(exec("insert into st select first 20 rdb$relation_id, 0 from rdb$relations"))
+	work(exec("update st set v = 1"))
+	d = work(count)
+	t.Logf("purges after an update: %d", d.Purges)
+	assert.Contains(t, []int64{0, 20}, d.Purges)
+	work(exec("delete from st"))
+	assert.Equal(t, int64(20), work(count).Expunges)
 }
