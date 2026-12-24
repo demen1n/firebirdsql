@@ -92,6 +92,7 @@ func parseDSN(dsns string) (*firebirdDsn, error) {
 		"auth_plugin_list":     defaultAuthPlugins,
 		"charset":              "UTF8",
 		"client_version":       "",
+		"fetch_size":           "",
 		"column_name_to_lower": "false",
 		"host_name":            "",
 		"os_user":              "",
@@ -129,6 +130,11 @@ func parseDSN(dsns string) (*firebirdDsn, error) {
 
 	// Fail fast on an invalid page_size before dialing.
 	if _, err := parsePageSize(dsn.options["page_size"]); err != nil {
+		return nil, err
+	}
+
+	// Fail fast on an invalid fetch_size before dialing.
+	if _, err := parseFetchSize(dsn.options["fetch_size"]); err != nil {
 		return nil, err
 	}
 

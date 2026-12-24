@@ -57,7 +57,8 @@ const (
 	// client's requested buffer size).
 	maxWirePayload = 1 << 24 // 16 MiB
 
-	// fetchRowBatchSize is the row count opFetch requests per op_fetch call.
+	// fetchRowBatchSize is the row count opFetch requests per op_fetch call
+	// unless the fetch_size option sets another.
 	// opFetchResponse caps its pre-allocation hint at this value; a well-behaved
 	// server never returns more rows than the driver asked for.
 	fetchRowBatchSize = 400
@@ -111,6 +112,8 @@ type wireProtocol struct {
 	// not be read in full (receiveTwoResponses): the next bytes on the wire belong
 	// to that exchange, so Close drops the socket instead of talking to the server.
 	desynced bool
+
+	fetchSize int32 // the fetch_size option; see fetchRows
 
 	protocolVersion    int32
 	acceptArchitecture int32
@@ -1828,7 +1831,7 @@ func (p *wireProtocol) opFetch(stmtHandle int32, blr []byte) error {
 	p.packInt(stmtHandle)
 	p.packBytes(blr)
 	p.packInt(0)
-	p.packInt(fetchRowBatchSize)
+	p.packInt(p.fetchRows())
 	_, err := p.sendPackets()
 	return err
 }
