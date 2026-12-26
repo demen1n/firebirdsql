@@ -1321,10 +1321,6 @@ func advertisedProtocols(wireCompress bool) []string {
 
 func (p *wireProtocol) opConnect(dbName string, user string, password string, options map[string]string, clientPublic *big.Int) error {
 	p.debugPrint("opConnect")
-	dbName, err := p.encodeString(dbName)
-	if err != nil {
-		return err
-	}
 	mode, err := parseWireCryptMode(options["wire_crypt"])
 	if err != nil {
 		return err
@@ -1416,16 +1412,12 @@ func (p *wireProtocol) appendExecuteTrailers() {
 
 func (p *wireProtocol) opCreate(dbName string, user string, password string, role string) error {
 	p.debugPrint("opCreate")
-	dbName, err := p.encodeString(dbName)
-	if err != nil {
-		return err
-	}
 
 	p.packInt(op_create)
 	p.packInt(0) // Database Object ID
 	p.packString(dbName)
 	p.packBytes(p.createDPB(user, password, role))
-	_, err = p.sendPackets()
+	_, err := p.sendPackets()
 	return err
 }
 
@@ -1506,10 +1498,6 @@ func (p *wireProtocol) appendClientInfoDPB(dpb []byte) []byte {
 
 func (p *wireProtocol) opAttach(dbName string, user string, password string, role string) error {
 	p.debugPrint("opAttach")
-	dbName, err := p.encodeString(dbName)
-	if err != nil {
-		return err
-	}
 	encode := []byte(p.charset)
 	userBytes := []byte(strings.ToUpper(user))
 	roleBytes := []byte(role)
@@ -1727,8 +1715,9 @@ func (p *wireProtocol) skipDeferredResponses(b []byte) ([]byte, error) {
 	return b, nil
 }
 
-func (p *wireProtocol) opPrepareStatement(stmtHandle int32, transHandle int32, query string) error {
-	p.debugPrint("opPrepareStatement():%d,%d,%v", transHandle, stmtHandle, query)
+// opPrepareStatement sends query, already converted to the connection charset by encodeString.
+func (p *wireProtocol) opPrepareStatement(stmtHandle int32, transHandle int32, query []byte) error {
+	p.debugPrint("opPrepareStatement():%d,%d", transHandle, stmtHandle)
 
 	bs := bytes.Join([][]byte{
 		[]byte{isc_info_sql_stmt_type},
@@ -1738,7 +1727,7 @@ func (p *wireProtocol) opPrepareStatement(stmtHandle int32, transHandle int32, q
 	p.packInt(transHandle)
 	p.packInt(stmtHandle)
 	p.packInt(3) // dialect = 3
-	p.packString(query)
+	p.packBytes(query)
 	p.packBytes(bs)
 	p.packInt(int32(BUFFER_LEN))
 	_, err := p.sendPackets()
@@ -2406,11 +2395,10 @@ func (p *wireProtocol) paramsToBlr(transHandle int32, params []driver.Value, pro
 		}
 		switch f := param.(type) {
 		case string:
-			s, err := p.encodeString(f)
+			b, err := p.encodeString(f)
 			if err != nil {
 				return nil, nil, fmt.Errorf("firebirdsql: parameter %d: %w", i+1, err)
 			}
-			b := str_to_bytes(s)
 			if len(b) < MAX_CHAR_LENGTH {
 				blr, v = _bytesToBlr(b)
 			} else {
@@ -2580,15 +2568,12 @@ func (p *wireProtocol) opCancel(kind int) error {
 
 // encodeString converts str to the connection charset. Call it before packing a
 // request: an error must not leave half a packet in the buffer.
-func (p *wireProtocol) encodeString(str string) (string, error) {
-	v, ok, err := encodeCharset(str, p.charset)
-	if err != nil {
-		return "", err
+func (p *wireProtocol) encodeString(str string) ([]byte, error) {
+	b, err := encodeCharset(str, p.charset)
+	if errors.Is(err, errUnsupportedCharset) {
+		return []byte(str), nil // UTF8, NONE or no converter: send as is
 	}
-	if !ok {
-		return str, nil // UTF8, NONE or no converter: send as is
-	}
-	return v, nil
+	return b, err
 }
 
 func (p *wireProtocol) opServiceAttach() error {
