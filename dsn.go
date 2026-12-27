@@ -109,6 +109,9 @@ func parseDSN(dsns string) (*firebirdDsn, error) {
 		// raise cannot interrupt waits inside an executing statement).
 		"cancel_hard_drop":       "false",
 		"cancel_hard_drop_grace": "3000",
+		// Keep the connection and its transaction when the server has
+		// answered a canceled statement.
+		"cancel_keep_conn": "false",
 	}
 
 	for k, v := range default_options {

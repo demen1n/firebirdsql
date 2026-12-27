@@ -120,6 +120,9 @@ func (rows *firebirdsqlRows) Next(dest []driver.Value) (err error) {
 	// fire op_cancel, so the wire state is then uncertain — mark the conn bad so Close() evicts
 	// it (the eviction lever; see Close). The caller still sees the clean context error.
 	if cerr := contextErrOrDeadlineExceeded(rows.ctx); cerr != nil {
+		if rows.stmt.fc.wp.cancelKeepConn && rows.ctx.Err() != nil {
+			return cerr // between two fetches nothing runs on the server
+		}
 		rows.stmt.fc.wp.opCancel(fb_cancel_raise)
 		rows.badConn = true
 		return cerr
@@ -188,6 +191,11 @@ func (rows *firebirdsqlRows) Next(dest []driver.Value) (err error) {
 			})
 		}
 
+		var settled bool
+		settled, err = rows.stmt.settleCancel(rows.ctx, err)
+		if settled && err != nil {
+			return err
+		}
 		if err != nil {
 			// A ctx-deadline abandon (incl. the OS-deadline fallback firing while
 			// ctx.Err() is still nil) leaves the fetch response bytes pending on the

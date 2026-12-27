@@ -227,7 +227,7 @@ func (fc *firebirdsqlConn) prepare(ctx context.Context, query string) (driver.St
 		return nil, driver.ErrBadConn
 	}
 	var stmt *firebirdsqlStmt
-	err := fc.wp.withContextDeadline(ctx, func() error {
+	err := fc.wp.withPrepare(ctx, func() error {
 		if fc.tx.needBegin {
 			if err := fc.tx.begin(); err != nil {
 				return err
@@ -327,6 +327,7 @@ func handshakeFirebirdsqlConn(wp *wireProtocol, dsn *firebirdDsn, dbOp func(*wir
 	wp.maxInlineBlobSize = int32(parseOptionInt(dsn.options["max_inline_blob_size"], 65536))
 	wp.maxBlobCacheSize = int32(parseOptionInt(dsn.options["max_blob_cache_size"], 10485760))
 	wp.inlineBlobCache = newInlineBlobCache(int(wp.maxBlobCacheSize))
+	wp.cancelKeepConn = convertToBool(dsn.options["cancel_keep_conn"], false)
 	wp.cancelHardDrop = convertToBool(dsn.options["cancel_hard_drop"], false)
 	wp.cancelHardDropGrace = time.Duration(parseOptionInt(dsn.options["cancel_hard_drop_grace"], 3000)) * time.Millisecond
 	wp.pageSize, _ = parsePageSize(dsn.options["page_size"])    // validated in parseDSN

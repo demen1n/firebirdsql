@@ -172,6 +172,8 @@ type wireProtocol struct {
 	cancelHardDrop      bool
 	cancelHardDropGrace time.Duration
 	cancelHardDropOnce  sync.Once
+
+	cancelKeepConn bool // DSN cancel_keep_conn, see settleCancel
 }
 
 func newWireProtocol(addr string, timezone string, charset string) (*wireProtocol, error) {
