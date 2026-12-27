@@ -6,18 +6,22 @@ import (
 	"time"
 )
 
-// settleCancel handles the end of a statement whose context was canceled, with
-// the DSN option cancel_keep_conn. err is what the server answered. When it
-// answered, the wire is in step, and the connection with its transaction can go
-// on: settled is true, and res is the outcome of the statement. That may be
-// success: the server had finished before it saw the cancel.
+// settleCancel handles the end of a statement with the DSN option
+// cancel_keep_conn. err is what the server answered. When it answered, the wire
+// is in step, and the connection with its transaction can go on, canceled
+// context or not: settled is true, and res is the outcome of the statement. That
+// may be success: the server had finished before it saw the cancel. The caller
+// must not look at ctx again, a cancel after this point stops nothing.
 func (stmt *firebirdsqlStmt) settleCancel(ctx context.Context, err error) (settled bool, res error) {
-	if !stmt.fc.wp.cancelKeepConn || ctx.Err() == nil {
+	if !stmt.fc.wp.cancelKeepConn {
 		return false, err
 	}
 	var fe *FbError
 	if err != nil && !errors.As(err, &fe) {
 		return false, err // no answer
+	}
+	if ctx.Err() == nil {
+		return true, err
 	}
 	if fe != nil {
 		for _, code := range fe.GDSCodes {
