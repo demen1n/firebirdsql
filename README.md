@@ -5,7 +5,7 @@ Firebird RDBMS https://firebirdsql.org SQL driver for Go
 This is a fork of [nakagami/firebirdsql](https://github.com/nakagami/firebirdsql), kept for the Ember Studio project. It adds features Ember Studio needs, such as [execution plans](#execution-plans), [transaction parameters](#transaction-parameters), [database statistics](#database-statistics) and [dropping a database](#dropping-a-database), on top of upstream. Use it with a `replace` directive; the module path is unchanged:
 
 ```
-replace github.com/nakagami/firebirdsql => github.com/demen1n/firebirdsql v0.9.26-ember.7
+replace github.com/nakagami/firebirdsql => github.com/demen1n/firebirdsql v0.9.26-ember.8
 ```
 
 ## Requirements
@@ -182,6 +182,7 @@ param1, param2... are
 | fetch_size | Rows requested from the server at a time, 1 to 65535. A larger value saves round trips on a slow network when a query returns many rows; the server may send fewer. | 400 | |
 | max_inline_blob_size | Max size of BLOBs the server may send inline with fetch/execute2 responses (protocol 19 / Firebird 5.0.3+). `0` disables. Alias: `inline_blob_size`. | 65536 | Negotiated only when the server picks protocol ≥ 19 |
 | max_blob_cache_size | Client cache budget for inline BLOBs (bytes). Alias: `blob_cache_size`. | 10485760 | Also sent as DPB on attach when protocol ≥ 19 |
+| cancel_keep_conn | Keep the connection and its transaction when a statement's context is canceled and the server answers: the statement fails with `operation was cancelled` (`ISCCancelled`), or completes if it was done already. When the server does not answer, the connection is discarded as without the option. | false | An `Exec` that was done in time returns its result, not `context.Canceled`. A fetch error may be the server error instead of the context error. |
 
 ## Credentials on the wire
 

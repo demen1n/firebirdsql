@@ -133,10 +133,12 @@ func (stmt *firebirdsqlStmt) withCancelWatcher(ctx context.Context, fn func() er
 	}
 	stop := make(chan struct{})
 	watcherDone := make(chan struct{})
+	probed := false
 	go func() {
 		select {
 		case <-ctx.Done():
 			stmt.fc.wp.opCancel(fb_cancel_raise)
+			probed = stmt.fc.wp.probeCancel()
 			stmt.hardDropAfterGrace(stop)
 		case <-stop:
 		}
@@ -145,6 +147,9 @@ func (stmt *firebirdsqlStmt) withCancelWatcher(ctx context.Context, fn func() er
 	err := fn()
 	close(stop)
 	<-watcherDone // join: the watcher (and any in-flight op_cancel) has finished past here
+	if probed {
+		return stmt.fc.wp.readProbe(err)
+	}
 	return err
 }
 
@@ -232,7 +237,7 @@ func (stmt *firebirdsqlStmt) ensureInputXsqlda(args []driver.Value) error {
 // re-prepare of a freed handle, bind metadata) bounded by ctx. It returns the
 // statement to execute, which is a new one when the handle had been freed.
 func (stmt *firebirdsqlStmt) prepareExecute(ctx context.Context, args []driver.Value) (*firebirdsqlStmt, error) {
-	err := stmt.fc.wp.withContextDeadline(ctx, func() error {
+	err := stmt.fc.wp.withPrepare(ctx, func() error {
 		if stmt.fc.tx.needBegin {
 			if err := stmt.fc.tx.begin(); err != nil {
 				return err
@@ -272,6 +277,10 @@ func (stmt *firebirdsqlStmt) exec(ctx context.Context, args []driver.Value) (res
 	// (ErrBadConn) if the ctx deadline has passed. This block is repeated verbatim at the other
 	// three blocking-read sites (exec's opInfoSql read; query's exec_procedure and select reads) —
 	// keep all four in sync.
+	settled, err := stmt.settleCancel(ctx, err)
+	if settled && err != nil {
+		return result, err
+	}
 	if err != nil {
 		if errors.Is(err, os.ErrDeadlineExceeded) {
 			// OS deadline fired (sysmon was starved). The read was cleanly
@@ -284,7 +293,7 @@ func (stmt *firebirdsqlStmt) exec(ctx context.Context, args []driver.Value) (res
 		}
 		return
 	}
-	if cerr := contextErrOrDeadlineExceeded(ctx); cerr != nil {
+	if cerr := contextErrOrDeadlineExceeded(ctx); cerr != nil && !settled {
 		return result, fmt.Errorf("%w: %w", cerr, driver.ErrBadConn)
 	}
 
@@ -359,6 +368,10 @@ func (stmt *firebirdsqlStmt) query(ctx context.Context, args []driver.Value) (dr
 			_, _, _, e = stmt.fc.wp.opResponse()
 			return e
 		})
+		settled, err := stmt.settleCancel(ctx, err)
+		if settled && err != nil {
+			return nil, err
+		}
 		if err != nil {
 			if errors.Is(err, os.ErrDeadlineExceeded) {
 				err = stmt.cancelAndDrain()
@@ -368,7 +381,7 @@ func (stmt *firebirdsqlStmt) query(ctx context.Context, args []driver.Value) (dr
 			}
 			return nil, err
 		}
-		if cerr := contextErrOrDeadlineExceeded(ctx); cerr != nil {
+		if cerr := contextErrOrDeadlineExceeded(ctx); cerr != nil && !settled {
 			return nil, fmt.Errorf("%w: %w", cerr, driver.ErrBadConn)
 		}
 
@@ -386,6 +399,10 @@ func (stmt *firebirdsqlStmt) query(ctx context.Context, args []driver.Value) (dr
 			return e
 		})
 
+		settled, err := stmt.settleCancel(ctx, err)
+		if settled && err != nil {
+			return nil, err
+		}
 		if err != nil {
 			if errors.Is(err, os.ErrDeadlineExceeded) {
 				err = stmt.cancelAndDrain()
@@ -395,7 +412,7 @@ func (stmt *firebirdsqlStmt) query(ctx context.Context, args []driver.Value) (dr
 			}
 			return nil, err
 		}
-		if cerr := contextErrOrDeadlineExceeded(ctx); cerr != nil {
+		if cerr := contextErrOrDeadlineExceeded(ctx); cerr != nil && !settled {
 			return nil, fmt.Errorf("%w: %w", cerr, driver.ErrBadConn)
 		}
 
